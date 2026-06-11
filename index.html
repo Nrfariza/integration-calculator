@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Integration Calculator</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: sans-serif; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 md:p-8">
+
+    <div class="max-w-5xl mx-auto bg-white rounded-xl shadow-md overflow-hidden flex flex-col md:flex-row">
+        
+        <div class="w-full md:w-1/3 p-6 border-b md:border-b-0 md:border-r border-gray-200 bg-gray-50">
+            <h1 class="text-xl font-bold text-gray-800 mb-6">𝜳 Integration Calculator</h1>
+            
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Function f(x)</label>
+                    <input type="text" id="functionInput" value="x^2 - 2x + 1" 
+                        class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                        placeholder="e.g., sin(x), x^2, e^x">
+                    <p id="errorText" class="text-red-500 text-xs mt-1 hidden">Invalid mathematical expression</p>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Lower Bound (a)</label>
+                    <input type="number" id="lowerBound" value="0" step="any"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Upper Bound (b)</label>
+                    <input type="number" id="upperBound" value="3" step="any"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <div class="mt-8 p-4 bg-blue-50 rounded-lg border border-blue-200">
+                <span class="text-xs font-semibold text-blue-700 tracking-wider uppercase">Definite Integral</span>
+                <div class="text-2xl font-bold text-gray-900 mt-1 font-serif">
+                    ∫<span class="text-xs relative -top-3" id="displayB">3</span><span class="text-xs relative -bottom-2 -left-2" id="displayA">0</span> <span id="displayFunc">f(x)</span> dx
+                </div>
+                <div class="text-3xl font-extrabold text-blue-600 mt-3" id="resultValue">
+                    0.00
+                </div>
+            </div>
+        </div>
+
+        <div class="w-full md:w-2/3 p-6 flex flex-col justify-center bg-white relative h-[400px] md:h-[500px]">
+            <canvas id="myChart"></canvas>
+        </div>
+
+    </div>
+
+    <script>
+        // DOM Elements
+        const functionInput = document.getElementById('functionInput');
+        const lowerBoundInput = document.getElementById('lowerBound');
+        const upperBoundInput = document.getElementById('upperBound');
+        const errorText = document.getElementById('errorText');
+        const resultValue = document.getElementById('resultValue');
+        const displayA = document.getElementById('displayA');
+        const displayB = document.getElementById('displayB');
+        const displayFunc = document.getElementById('displayFunc');
+        const ctx = document.getElementById('myChart').getContext('2d');
+
+        let myChart;
+
+        // Initialize and update calculation & graph
+        function updateCalculator() {
+            const exprString = functionInput.value;
+            const a = parseFloat(lowerBoundInput.value);
+            const b = parseFloat(upperBoundInput.value);
+
+            // Update LaTeX-like labels in the box
+            displayA.innerText = isNaN(a) ? 'a' : a;
+            displayB.innerText = isNaN(b) ? 'b' : b;
+            displayFunc.innerText = exprString ? `(${exprString})` : 'f(x)';
+
+            if (isNaN(a) || isNaN(b) || !exprString) return;
+
+            try {
+                // Compile the math expression using math.js
+                const expr = math.compile(exprString);
+                errorText.classList.add('hidden');
+
+                // 1. Calculate the Integral using Midpoint Riemann Sum
+                const n = 1000; // subintervals for numerical integration accuracy
+                const dx = (b - a) / n;
+                let area = 0;
+                for (let i = 0; i < n; i++) {
+                    const xMid = a + (i + 0.5) * dx;
+                    area += expr.evaluate({ x: xMid }) * dx;
+                }
+                
+                // Display result rounded to 4 decimal places
+                resultValue.innerText = `= ${Number(area.toFixed(4))}`;
+
+                // 2. Generate Data for Graphing
+                // We want to graph a window wider than just [a, b] for context
+                const padding = Math.max(Math.abs(b - a) * 0.5, 1);
+                const graphMin = Math.min(a, b) - padding;
+                const graphMax = Math.max(a, b) + padding;
+                const steps = 150;
+                const stepSize = (graphMax - graphMin) / steps;
+
+                const lineData = [];
+                const integralAreaData = [];
+
+                for (let i = 0; i <= steps; i++) {
+                    const x = graphMin + i * stepSize;
+                    try {
+                        const y = expr.evaluate({ x: x });
+                        
+                        // Main function curve
+                        lineData.push({ x: x, y: y });
+
+                        // Shaded area under the curve between 'a' and 'b'
+                        if (x >= Math.min(a, b) && x <= Math.max(a, b)) {
+                            integralAreaData.push({ x: x, y: y });
+                        }
+                    } catch (e) {
+                        // Skip points that are undefined (like log of negative numbers)
+                    }
+                }
+
+                // Sort datasets safely just in case bounds are inverted
+                integralAreaData.sort((m, n) => m.x - n.x);
+
+                // 3. Render or Update Chart.js
+                if (myChart) {
+                    myChart.data.datasets[0].data = lineData;
+                    myChart.data.datasets[1].data = integralAreaData;
+                    myChart.update('none'); // Update smoothly without full reset animations
+                } else {
+                    myChart = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            datasets: [
+                                {
+                                    label: 'f(x)',
+                                    data: lineData,
+                                    borderColor: 'rgb(59, 130, 246)',
+                                    borderWidth: 3,
+                                    pointRadius: 0,
+                                    fill: false,
+                                    tension: 0.1
+                                },
+                                {
+                                    label: 'Area',
+                                    data: integralAreaData,
+                                    borderColor: 'transparent',
+                                    pointRadius: 0,
+                                    backgroundColor: 'rgba(59, 130, 246, 0.3)',
+                                    fill: 'origin', // fills down to the x-axis (y=0)
+                                }
+                            ]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { display: false }
+                            },
+                            scales: {
+                                x: {
+                                    type: 'linear',
+                                    position: 'bottom',
+                                    grid: { color: 'rgba(0, 0, 0, 0.05)' }
+                                },
+                                y: {
+                                    type: 'linear',
+                                    grid: { color: 'rgba(0, 0, 0, 0.05)' }
+                                }
+                            }
+                        }
+                    });
+                }
+
+            } catch (error) {
+                // Show errors if user inputs an invalid equation structure
+                errorText.classList.remove('hidden');
+            }
+        }
+
+        // Attach event listeners for real-time reactivity
+        functionInput.addEventListener('input', updateCalculator);
+        lowerBoundInput.addEventListener('input', updateCalculator);
+        upperBoundInput.addEventListener('input', updateCalculator);
+
+        // Initial setup run
+        updateCalculator();
+    </script>
+</body>
+</html>
